@@ -1,0 +1,10 @@
+.git
+.next
+.vercel
+.convex
+.open-compose
+.env*
+!.env.example
+node_modules
+vendor/gog
+*.tsbuildinfo

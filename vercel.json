@@ -1,0 +1,4 @@
+{
+  "framework": "nextjs",
+  "buildCommand": "sh scripts/prepare-gog.sh && npm run build"
+}

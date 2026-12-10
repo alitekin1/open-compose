@@ -1,0 +1,13 @@
+node_modules/
+.next/
+out/
+.env*
+!.env.example
+.open-compose/
+*.tsbuildinfo
+next-env.d.ts
+
+.vercel/
+.convex/
+/vendor/gog
+.vercel
