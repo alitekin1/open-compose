@@ -1,4 +1,4 @@
-import { Api, TelegramClient, password, sessions, Logger } from "teleproto";
+import { Api, TelegramClient, password, sessions, Logger, WebSocketTransport } from "teleproto";
 import { LogLevel } from "teleproto/extensions/Logger";
 import { randomUUID } from "node:crypto";
 import { addConnection, getSetting, saveFlow, takeFlow } from "./storage";
@@ -15,23 +15,57 @@ export async function telegramCredentials() {
   return getSetting<TelegramCredentials>("telegram-client");
 }
 
-async function withTelegram<T>(settings: TelegramSession, run: (client: TelegramClient, session: sessions.StringSession) => Promise<T>) {
-  const session = new sessions.StringSession(settings.session);
-  const client = new TelegramClient(session, settings.apiId, settings.apiHash, {
-    connectionRetries: 1, requestRetries: 1, timeout: 12, floodSleepThreshold: 0,
+const codeFor = (error: unknown) => {
+  const code = (error as { errorMessage?: unknown } | null)?.errorMessage;
+  if (typeof code !== "string") return "";
+  if (code.startsWith("RECAPTCHA_CHECK_")) return "RECAPTCHA_REQUIRED";
+  return /^[A-Z][A-Z_]{2,55}(?:_\d{1,5})?$/.test(code) ? code : "";
+};
+
+function makeTelegramClient(settings: TelegramSession, session: sessions.StringSession, webSocket: boolean) {
+  return new TelegramClient(session, settings.apiId, settings.apiHash, {
+    connectionRetries: 1, requestRetries: 1, timeout: 10, floodSleepThreshold: 0,
     baseLogger: new Logger(LogLevel.NONE), autoReconnect: false,
+    ...(webSocket ? { transport: new WebSocketTransport() } : {}),
   });
-  const timer = setTimeout(() => { void client.destroy().catch(() => {}); }, 35_000);
-  try {
-    await client.connect();
-    return await run(client, session);
-  } finally {
-    clearTimeout(timer);
-    await client.destroy().catch(() => {});
+}
+
+class TelegramTransportError extends PublicError {
+  constructor() {
+    super("Open Compose could not reach Telegram. Try again in a moment.", 502);
   }
 }
 
-const codeFor = (error: unknown) => (error as { errorMessage?: string } | null)?.errorMessage || "";
+async function withTelegram<T>(settings: TelegramSession, run: (client: TelegramClient, session: sessions.StringSession) => Promise<T>) {
+  async function attempt(webSocket: boolean): Promise<T> {
+    const session = new sessions.StringSession(settings.session);
+    const client = makeTelegramClient(settings, session, webSocket);
+    const timer = setTimeout(() => { void client.destroy().catch(() => {}); }, 28_000);
+    try {
+      try {
+        await client.connect();
+        if (!client.connected) throw new TelegramTransportError();
+      } catch (error) {
+        if (codeFor(error)) throw error;
+        console.warn("Telegram connection failed", { transport: webSocket ? "wss" : "tcp", type: error instanceof Error ? error.name : "Unknown" });
+        throw new TelegramTransportError();
+      }
+      return await run(client, session);
+    } finally {
+      clearTimeout(timer);
+      await client.destroy().catch(() => {});
+    }
+  }
+
+  const preferWebSocket = process.env.VERCEL === "1";
+  try {
+    return await attempt(preferWebSocket);
+  } catch (error) {
+    // Retry transport establishment only. A sent login code or message is never retried here.
+    if (!(error instanceof TelegramTransportError)) throw error;
+    return attempt(!preferWebSocket);
+  }
+}
 
 export async function beginTelegram(phone: string) {
   const credentials = await telegramCredentials();
@@ -48,8 +82,16 @@ export async function beginTelegram(phone: string) {
     });
   } catch (error) {
     if (error instanceof PublicError) throw error;
-    if (codeFor(error).includes("FLOOD")) throw new PublicError("Telegram has limited sign-in attempts. Wait and try again.", 429);
-    throw new PublicError("Telegram could not send a code. Check the phone number and Telegram API credentials.", 502);
+    const code = codeFor(error);
+    console.warn("Telegram sendCode rejected", { code: code || "UNKNOWN", type: error instanceof Error ? error.name : "Unknown" });
+    if (code.includes("FLOOD")) throw new PublicError("Telegram has limited sign-in attempts. Wait and try again.", 429);
+    if (code === "API_ID_INVALID") throw new PublicError("Telegram rejected the API ID and hash as a pair. Use the values from the same app at my.telegram.org.");
+    if (code === "PHONE_NUMBER_INVALID") throw new PublicError("Telegram rejected the phone number. Enter the number registered to your Telegram account, with its international prefix.");
+    if (code === "PHONE_NUMBER_BANNED") throw new PublicError("Telegram blocked sign-in for this number.");
+    if (code === "RECAPTCHA_REQUIRED" || code === "UPDATE_APP_TO_LOGIN" || code === "SMS_CODE_CREATE_FAILED") {
+      throw new PublicError("Telegram did not offer a login code for this connection (" + code + ").", 409);
+    }
+    throw new PublicError("Telegram could not send a login code" + (code ? " (" + code + ")" : "") + ".", 502);
   }
 }
 
