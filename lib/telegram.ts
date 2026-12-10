@@ -22,9 +22,9 @@ const codeFor = (error: unknown) => {
   return /^[A-Z][A-Z_]{2,55}(?:_\d{1,5})?$/.test(code) ? code : "";
 };
 
-function makeTelegramClient(settings: TelegramSession, session: sessions.StringSession, webSocket: boolean) {
+function makeTelegramClient(settings: TelegramSession, session: sessions.StringSession, webSocket: boolean, requestAttempts: number) {
   return new TelegramClient(session, settings.apiId, settings.apiHash, {
-    connectionRetries: 1, requestRetries: 1, timeout: 10, floodSleepThreshold: 0,
+    connectionRetries: 1, requestRetries: requestAttempts, timeout: 10, floodSleepThreshold: 0,
     baseLogger: new Logger(LogLevel.NONE), autoReconnect: false,
     ...(webSocket ? { transport: new WebSocketTransport() } : {}),
   });
@@ -36,10 +36,10 @@ class TelegramTransportError extends PublicError {
   }
 }
 
-async function withTelegram<T>(settings: TelegramSession, run: (client: TelegramClient, session: sessions.StringSession) => Promise<T>) {
+async function withTelegram<T>(settings: TelegramSession, run: (client: TelegramClient, session: sessions.StringSession) => Promise<T>, requestAttempts = 1) {
   async function attempt(webSocket: boolean): Promise<T> {
     const session = new sessions.StringSession(settings.session);
-    const client = makeTelegramClient(settings, session, webSocket);
+    const client = makeTelegramClient(settings, session, webSocket, requestAttempts);
     const timer = setTimeout(() => { void client.destroy().catch(() => {}); }, 28_000);
     try {
       try {
@@ -79,7 +79,8 @@ export async function beginTelegram(phone: string) {
         ...credentials, phone, hash: result.phoneCodeHash, session: session.save(), needsPassword: false, expires: Date.now() + 10 * 60_000, attempts: 0,
       } satisfies TelegramFlow);
       return { id, delivery: result.emailCodeSent ? "email" : result.isCodeViaApp ? "Telegram" : "your phone" };
-    });
+    // Teleproto handles DC redirects only when an additional request attempt is available.
+    }, 3);
   } catch (error) {
     if (error instanceof PublicError) throw error;
     const code = codeFor(error);
