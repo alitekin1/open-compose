@@ -11,6 +11,6 @@ build_temp=$(mktemp -d)
 trap 'rm -rf "$build_temp"' EXIT
 curl -fsSL "https://github.com/openclaw/gogcli/releases/download/v$release/gogcli_${release}_linux_amd64.tar.gz" -o "$build_temp/gog.tar.gz"
 printf '%s  %s\n' "$checksum" "$build_temp/gog.tar.gz" | sha256sum -c
-tar -xzf "$build_temp/gog.tar.gz" -C "$build_temp" gog
+tar -xzf "$build_temp/gog.tar.gz" -C "$build_temp"
 mkdir -p vendor
 install -m 755 "$build_temp/gog" vendor/gog
