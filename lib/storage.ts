@@ -91,8 +91,12 @@ export async function updateKey(id: string, permissions: Pick<AgentKey, "name" |
 }
 
 export async function authorizeKey(token: string) {
-  if (!cloudStorage) return local.authorizeKey(token);
-  const row = await write("key", "patch", digest(token), { byTag: true, value: JSON.stringify({ lastUsed: now() }) });
+  return authorizeKeyDigest(digest(token));
+}
+
+export async function authorizeKeyDigest(fingerprint: string) {
+  if (!cloudStorage) return local.authorizeKeyDigest(fingerprint);
+  const row = await write("key", "patch", fingerprint, { byTag: true, value: JSON.stringify({ lastUsed: now() }) });
   return row ? JSON.parse(row.value) as AgentKey : null;
 }
 

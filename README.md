@@ -74,6 +74,8 @@ To connect another account or server, select **Add** on the connected integratio
 2. Add the workspace's Streamable HTTP endpoint to the agent's MCP client. Use the URL and configuration shown in MCP access, or set the `Authorization` header to `Bearer <agent-key>`. Clients can also use `X-API-Key` with the raw key.
 3. If the agent can use multiple accounts for a service, call `list_connections` to obtain the `connectionId` for tool calls.
 
+For ChatGPT, open **Plugins → Add custom MCP server**, enter the HTTPS MCP URL, and choose **OAuth**. Select **Client ID Metadata Document (CIMD)** or **Dynamic Client Registration (DCR)** when asked. On the Open Compose authorization page, paste a dedicated agent key with the permissions you want to grant. Revoking the key also invalidates its OAuth tokens.
+
 For Nod Desktop, use **Apps → Connect MCP**. Paste the MCP endpoint, choose **Access token** and paste the raw `oc_…` key, or choose **API key** to send it in `X-API-Key`.
 
 When the agent runs on the same host, the default endpoint is `http://127.0.0.1:3000/mcp`. For remote clients, use an HTTPS reverse proxy that preserves the public Host header, set `OPEN_COMPOSE_URL` to the public origin, and set a unique `OPEN_COMPOSE_ADMIN_PASSWORD` of at least 16 characters. The instance currently has one administrative workspace.

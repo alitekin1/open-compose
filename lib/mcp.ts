@@ -1,7 +1,8 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, ToolSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { tools, type AgentKey, type BuiltInProvider } from "./catalog";
+import { providerIds, tools, type AgentKey, type BuiltInProvider } from "./catalog";
+import { challengeFor, oauthScope } from "./oauth";
 import { PublicError } from "./errors";
 import { runGoogle } from "./google";
 import { listMail, readMail, sendMail, type MailSettings } from "./mail";
@@ -22,13 +23,16 @@ function reply(data: unknown, failed = false) {
   return { content: [{ type: "text" as const, text }], isError: failed };
 }
 
-export async function createMcp(key: AgentKey) {
+export async function createMcp(credential: AgentKey | null, origin: string) {
+  const key: AgentKey = credential ?? {
+    id: "", name: "", prefix: "", providers: [...providerIds], write: true, createdAt: "", lastUsed: null,
+  };
   const server = new Server({ name: "open-compose", version: "0.1.0" }, { capabilities: { tools: {} } });
   const commands = new Map<string, {
     tool: Tool;
     run: (input: Record<string, unknown>, signal: AbortSignal) => Promise<CallToolResult> | CallToolResult;
   }>();
-  const connections = await listConnections();
+  const connections = credential ? await listConnections() : [];
   const customIds = new Set(key.customServerIds ?? []);
   commands.set("list_connections", {
     tool: {
@@ -193,9 +197,17 @@ export async function createMcp(key: AgentKey) {
   }
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: Array.from(commands.values(), command => command.tool),
+    tools: Array.from(commands.values(), ({ tool }) => ({
+      ...tool,
+      securitySchemes: [{ type: "oauth2", scopes: [oauthScope] }],
+      _meta: { securitySchemes: [{ type: "oauth2", scopes: [oauthScope] }] },
+    })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
+    if (!credential) return {
+      ...reply({ error: "Connect ChatGPT to authorize this tool." }, true),
+      _meta: { "mcp/www_authenticate": [challengeFor(origin)] },
+    };
     const command = commands.get(params.name);
     if (!command) return reply({ error: "This tool is unavailable for the current agent key." }, true);
     try {

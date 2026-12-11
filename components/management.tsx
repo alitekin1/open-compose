@@ -56,6 +56,8 @@ export function McpAccess({ workspace, create, select }: { workspace: Workspace;
         <div className="setting-title"><span className="empty-icon"><Cable size={18} /></span><div><h2>Server connection</h2><p>Streamable HTTP</p></div></div>
         <p>In your MCP client, add this URL and set the Authorization header to <code>Bearer YOUR_AGENT_KEY</code>.</p>
         <CopyField label="MCP URL" value={workspace.endpoint} copyLabel="Copy endpoint" />
+        <h2>Connect with ChatGPT</h2>
+        <p>In Plugins, add a custom MCP server with this URL and select OAuth. Create a dedicated agent key and paste it on the Open Compose authorization screen.</p>
         <h2>Connect with Nod</h2>
         <ol className="nod-steps">
           <li>In Nod, choose <strong>Apps → Connect MCP</strong> and paste this server URL.</li>

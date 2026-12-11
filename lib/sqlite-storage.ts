@@ -126,8 +126,12 @@ export function updateKey(id: string, permissions: Pick<AgentKey, "name" | "prov
 }
 
 export function authorizeKey(token: string) {
+  return authorizeKeyDigest(digest(token));
+}
+
+export function authorizeKeyDigest(fingerprint: string) {
   const row = db().prepare("UPDATE agent_keys SET summary = json_set(summary, '$.lastUsed', ?) WHERE digest = ? RETURNING summary")
-    .get(now(), digest(token));
+    .get(now(), fingerprint);
   return row ? JSON.parse(row.summary as string) as AgentKey : null;
 }
 
