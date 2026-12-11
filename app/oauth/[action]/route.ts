@@ -1,4 +1,5 @@
-import { json, readJson, verifyHost } from "@/lib/http";
+import { PublicError } from "@/lib/errors";
+import { deployment, json, readJson, verifyHost } from "@/lib/http";
 import { exchangeCode, issueCode, knownClient, mintTokens, parseAuthorization, refreshGrant, registerOauthClient, verifyClientDocument, type Authorization } from "@/lib/oauth";
 import { authorizeKey } from "@/lib/storage";
 
@@ -20,6 +21,7 @@ function consent(authorization: Authorization, error = "") {
   <button name="decision" value="allow">Authorize ChatGPT</button> <button name="decision" value="deny" formnovalidate>Cancel</button></form></main></html>`, {
     status: error ? 400 : 200,
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+      "Referrer-Policy": "same-origin",
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" },
   });
 }
@@ -48,16 +50,48 @@ async function form(request: Request) {
   return new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
 }
 
-export async function GET(request: Request, { params }: { params: Promise<{ action: string }> }) {
+type Context = { params: Promise<{ action: string }> };
+
+function oauthError(error: unknown) {
+  if (error instanceof PublicError) return json({ error: "invalid_request", error_description: error.message }, error.status);
+  console.error("Open Compose OAuth request failed", error instanceof Error ? error.name : "UnknownError");
+  return json({ error: "server_error" }, 500);
+}
+
+export async function GET(request: Request, context: Context) {
+  try { return await authorizationPage(request, context); }
+  catch (error) { return oauthError(error); }
+}
+
+export async function POST(request: Request, context: Context) {
+  try { return await submitOauth(request, context); }
+  catch (error) { return oauthError(error); }
+}
+
+async function authorizationPage(request: Request, { params }: Context) {
   const { url } = verifyHost(request);
   if ((await params).action !== "authorize") return json({ error: "Not found" }, 404);
   const auth = parseAuthorization(new URL(request.url).searchParams, url.origin);
   return auth && await verifyClientDocument(auth.client) ? consent(auth) : json({ error: "invalid_request" }, 400);
 }
 
-export async function POST(request: Request, { params }: { params: Promise<{ action: string }> }) {
+function verifyConsentOrigin(request: Request) {
+  const config = deployment();
+  if (request.headers.get("host") !== config.url.host) throw new PublicError("Invalid OAuth host.", 403);
+  const origin = request.headers.get("origin");
+  const site = request.headers.get("sec-fetch-site");
+  // Browser form navigations can send an opaque Origin when referrer policy suppresses it.
+  const sameOrigin = origin === config.url.origin ||
+    ((origin === null || origin === "null") && site === "same-origin");
+  if (!sameOrigin || site === "cross-site" || site === "same-site") {
+    throw new PublicError("Open the authorization page directly and try again.", 403);
+  }
+  return config;
+}
+
+async function submitOauth(request: Request, { params }: Context) {
   const { action } = await params;
-  const { url } = verifyHost(request, action === "authorize");
+  const { url } = action === "authorize" ? verifyConsentOrigin(request) : verifyHost(request);
   const origin = url.origin;
   if (action === "register") {
     const input = await readJson(request, 16384) as { redirect_uris?: unknown; token_endpoint_auth_method?: unknown } | null;
