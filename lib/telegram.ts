@@ -1,4 +1,4 @@
-import { Api, TelegramClient, password, sessions, Logger, WebSocketTransport } from "teleproto";
+import { Api, TelegramClient, password, sessions, utils, Logger, WebSocketTransport } from "teleproto";
 import { LogLevel } from "teleproto/extensions/Logger";
 import { randomUUID } from "node:crypto";
 import { addConnection, getSetting, saveFlow, takeFlow } from "./storage";
@@ -154,13 +154,40 @@ async function resolveChat(client: TelegramClient, chat: string) {
   return dialog.inputEntity;
 }
 
-export async function telegramMessages(settings: TelegramSession, chat: string, limit: number) {
+function historyMessage(message: Api.TypeMessage) {
+  if (message instanceof Api.MessageEmpty) return { id: message.id, unavailable: true };
+  const reply = message.replyTo instanceof Api.MessageReplyHeader ? message.replyTo : undefined;
+  return {
+    id: message.id, text: message.message, sender: message.senderId?.toString(),
+    date: new Date(message.date * 1000).toISOString(), replyToMessageId: reply?.replyToMsgId,
+    replyToChatId: reply?.replyToPeerId && utils.getPeerId(reply.replyToPeerId),
+  };
+}
+
+export async function telegramMessages(settings: TelegramSession, chat: string, options: {
+  limit: number; beforeMessageId?: number; maxResponseChars: number;
+}) {
   return withTelegram(settings, async client => {
-    const messages = await client.getMessages(await resolveChat(client, chat), { limit });
-    return messages.map(message => ({
-      id: message.id, text: message.message, sender: message.senderId?.toString(),
-      date: new Date(message.date * 1000).toISOString(),
-    }));
+    const entity = await resolveChat(client, chat);
+    const messages: ReturnType<typeof historyMessage>[] = [];
+    let responseChars = 2; // JSON array brackets
+    const history = client.iterMessages(entity, { limit: options.limit, offsetId: options.beforeMessageId ?? 0 });
+    for await (const message of history) {
+      const item = historyMessage(message);
+      const itemChars = JSON.stringify(item).length + (messages.length ? 1 : 0);
+      if (responseChars + itemChars > options.maxResponseChars) {
+        // The last returned ID keeps this message available on the next page.
+        if (messages.length || !item.text) break;
+        // Keep a cursor even if one message exceeds the entire response budget.
+        const shortened = { ...item, text: "", textTruncated: true };
+        const textBudget = options.maxResponseChars - responseChars - JSON.stringify(shortened).length;
+        shortened.text = item.text.slice(0, Math.floor(textBudget / 6)); // A JSON-escaped code unit uses up to six characters.
+        return [shortened];
+      }
+      messages.push(item);
+      responseChars += itemChars;
+    }
+    return messages;
   });
 }
 

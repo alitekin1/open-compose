@@ -17,9 +17,11 @@ const recipient = { to: z.email(), subject: z.string().min(1).max(300).regex(/^[
 const dates = { from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) };
 const chatRef = z.string().regex(/^(-?\d+|@[A-Za-z0-9_]{3,})$/).max(100).describe("Chat ID from telegram_list_chats or a public @username.");
 
+const responseTextLimit = 120_000;
+
 function reply(data: unknown, failed = false) {
   const body = JSON.stringify(data ?? null);
-  const text = body.length <= 120_000 ? body : JSON.stringify({ truncated: true, preview: body.slice(0, 115_000) });
+  const text = body.length <= responseTextLimit ? body : JSON.stringify({ truncated: true, preview: body.slice(0, 115_000) });
   return { content: [{ type: "text" as const, text }], isError: failed };
 }
 
@@ -173,8 +175,15 @@ export async function createMcp(credential: AgentKey | null, origin: string) {
   register("mail_send", recipient, (args, { secret }: { secret: MailSettings }) =>
     sendMail(secret, args.to, args.subject, args.text));
   register("telegram_list_chats", { limit }, (args, { secret }: { secret: TelegramSession }) => telegramChats(secret, args.limit));
-  register("telegram_read_messages", { chat: chatRef, limit }, (args, { secret }: { secret: TelegramSession }) =>
-    telegramMessages(secret, args.chat, args.limit));
+  register("telegram_read_messages", {
+    chat: chatRef,
+    limit: z.number().int().min(1).max(200).default(10)
+      .describe("Maximum messages per page. Long messages can make the page shorter."),
+    before_message_id: z.int32().positive().optional()
+      .describe("Exclusive cursor. Use the last returned message ID with the same chat and account to read older messages."),
+  }, (args, { secret }: { secret: TelegramSession }) => telegramMessages(secret, args.chat, {
+    limit: args.limit, beforeMessageId: args.before_message_id, maxResponseChars: responseTextLimit,
+  }));
   register("telegram_send_message", { chat: chatRef, text: z.string().min(1).max(4096) }, (args, { secret }: { secret: TelegramSession }) =>
     telegramSend(secret, args.chat, args.text));
 

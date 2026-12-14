@@ -39,7 +39,7 @@ The hosted workspace starts empty. Convex stores account metadata, encrypted cre
 | --- | --- | --- |
 | Google products | One Google OAuth flow through gogcli | 19 integrations including Gmail, Drive, Calendar, Docs, Sheets, Tasks, and Meet |
 | Custom Email | Hostname, email, username, and password | List and read inbox mail, send SMTP mail |
-| Telegram | Telegram API credentials, phone number, and login code | List chats, read recent messages, and send messages |
+| Telegram | Telegram API credentials, phone number, and login code | List chats, read paginated chat history, and send messages |
 | Custom MCP Server | MCP URL, optional Bearer token or API key header | Tools discovered from the server |
 
 ### Google
@@ -61,6 +61,8 @@ The default configuration uses the same server for both IMAP TLS on port 993 and
 ### Telegram
 
 Register an application at [my.telegram.org](https://my.telegram.org/apps). Add its API ID and hash in **Settings** or set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in the environment. These environment values take precedence. Choose **Telegram** in Connections, enter your international phone number, and enter the login code and two-step verification password if required.
+
+`telegram_read_messages` returns a JSON array from newest to oldest. It defaults to 10 messages and accepts `limit` up to 200. To continue, pass the last returned `id` as `before_message_id` with the same `chat` and `connectionId` you used for the previous page. The cursor is exclusive. Long messages can shorten a page, so continue until the tool returns `[]`. If one message exceeds the response limit on its own, it returns with `textTruncated: true`. Replies include `replyToMessageId` when available and `replyToChatId` when Telegram supplies a separate chat reference.
 
 ### Custom MCP servers and additional accounts
 

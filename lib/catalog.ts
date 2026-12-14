@@ -78,7 +78,7 @@ export const tools = [
   { name: "mail_read_message", provider: "mail", description: "Read a plain-text message from the inbox by UID.", write: false },
   { name: "mail_send", provider: "mail", description: "Send a plain-text email using your mailbox’s SMTP server.", write: true },
   { name: "telegram_list_chats", provider: "telegram", description: "List chats with the references needed to read or send messages.", write: false },
-  { name: "telegram_read_messages", provider: "telegram", description: "Read recent messages in a chat.", write: false },
+  { name: "telegram_read_messages", provider: "telegram", description: "Read chat history from newest to oldest, including reply IDs when available. Start without a cursor, then pass the last message's id as before_message_id for the next page. Continue until the result is an empty array.", write: false },
   { name: "telegram_send_message", provider: "telegram", description: "Send a text message to a Telegram chat.", write: true },
 ] as const;
 
